@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendMetaLead } from '@/lib/metaLead';
 
+const TX_ZIP_RE = /^(7[5-9]\d{3}|885\d{2})$/;
+
 /* ---------------------------------------------------------------------------
    POST /api/lead
    Server-side lead handler for the AMR Free Roof Inspection funnel.
@@ -116,6 +118,9 @@ export async function POST(req: NextRequest) {
   if (isV2 && city.length < 2) return bad('Please enter your city.');
   if (address.length < 5) return bad('Please enter your street address.');
   if (!/^\d{5}$/.test(zip)) return bad('Please enter a valid 5-digit ZIP code.');
+  // Texas service area only (75xxx–79xxx, 885xx El Paso). Applies to every lead on this route,
+  // so out-of-area leads can't bypass the page. Runs before GHL forwarding and Meta CAPI.
+  if (!TX_ZIP_RE.test(zip)) return bad('Sorry, we only serve the Greater Houston area. Please enter a Texas ZIP code.');
 
   const phone = toE164(phoneRaw);
 

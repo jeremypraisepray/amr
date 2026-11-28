@@ -7,22 +7,36 @@
 <title>Free Roof Inspection — American Master Roofing (Houston, TX)</title>
 <meta name="description" content="Free roof inspection in Houston. Every finding photographed, a straight answer, and $1,000 off when you book your own time.">
 <link rel="icon" href="/assets/logo.png">
-<!-- Meta Pixel Code -->
+<!-- Meta Pixel — loads ONLY for visitors who arrived from a Meta ad, on the live domain.
+     Ad links must carry utm_source=facebook|instagram and utm_medium=paid_social.
+     ?amr_test=1 turns all Meta tracking off in this browser (?amr_test=0 turns it back on). -->
 <script>
-!function(f,b,e,v,n,t,s)
-{if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-n.queue=[];t=b.createElement(e);t.async=!0;
-t.src=v;s=b.getElementsByTagName(e)[0];
-s.parentNode.insertBefore(t,s)}(window, document,'script',
-'https://connect.facebook.net/en_US/fbevents.js');
-fbq('init', '1326142483056853');
-fbq('track', 'PageView');
+(function(){
+  var LIVE_HOSTS = ['amr-free-inspection.vercel.app'];
+  var q = new URLSearchParams(location.search), test = false;
+  try {
+    if (q.get('amr_test') === '1') localStorage.setItem('amr_test', '1');
+    if (q.get('amr_test') === '0') localStorage.removeItem('amr_test');
+    test = localStorage.getItem('amr_test') === '1';
+  } catch (e) {}
+  var src = (q.get('utm_source') || '').toLowerCase(), med = (q.get('utm_medium') || '').toLowerCase();
+  var fromMetaAd = /^(facebook|fb|instagram|ig|meta)$/.test(src) && /^(paid_social|paid-social|paidsocial)$/.test(med);
+  window.AMR_TEST = test;
+  window.AMR_META = fromMetaAd && LIVE_HOSTS.indexOf(location.hostname) !== -1 && !test;
+  if (!window.AMR_META) return;
+  !function(f,b,e,v,n,t,s)
+  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+  n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];
+  s.parentNode.insertBefore(t,s)}(window, document,'script',
+  'https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init', '1326142483056853');
+  fbq('track', 'PageView');
+})();
 </script>
-<noscript><img height="1" width="1" style="display:none"
-src="https://www.facebook.com/tr?id=1326142483056853&ev=PageView&noscript=1"/></noscript>
-<!-- End Meta Pixel Code -->
+<!-- End Meta Pixel -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
@@ -556,14 +570,16 @@ $('#leadForm').addEventListener('submit', async e=>{
         address:lead.address, city:lead.city, zip:lead.postal_code,
         concern:'', timing:'', offers:[], selfBookCode: lead.code,
         utm: lead.utm,
-        metaEventId,
+        metaAd: !!window.AMR_META,
+        test: !!window.AMR_TEST,
+        metaEventId: window.AMR_META ? metaEventId : '',
         fbp: getCookie('_fbp'),
         fbc: getFbc(),
         pageUrl: location.href
       })});
       const data = await res.json().catch(()=>({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || 'Something went wrong sending your request.');
-      if (LIVE_EMBED && window.fbq) {
+      if (window.AMR_META && window.fbq) {
         fbq('track', 'Lead', { content_name: 'Free Roof Inspection' }, { eventID: metaEventId });
       }
     }catch(ex){

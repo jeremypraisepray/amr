@@ -101,6 +101,7 @@ export async function POST(req: NextRequest) {
   // The mobile v2 funnel (/free-inspection) collects a single full-name field, so last
   // name is optional for it. The original funnel is unchanged.
   const isV2 = str(body.funnel) === 'mobile-v2';
+  const isTest = body.test === true;
   const selfBookCode = str(body.selfBookCode).slice(0, 20);
   const utm =
     body.utm && typeof body.utm === 'object'
@@ -138,7 +139,8 @@ export async function POST(req: NextRequest) {
     timing,
     offerInterests: offers.join(', '),
     urgentLeak,
-    source: isV2 ? 'Mobile Inspection Funnel v2' : 'Free Inspection Funnel',
+    source: (isTest ? 'TEST - ' : '') + (isV2 ? 'Mobile Inspection Funnel v2' : 'Free Inspection Funnel'),
+    ...(isTest ? { test: true } : {}),
     ...(isV2 ? { funnel: 'mobile-v2', selfBookOffer: '$1,000 off — self-book', selfBookCode, ...utm } : {}),
   };
 
@@ -179,11 +181,24 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 7) Meta Conversions API Lead — only after the lead was forwarded successfully.
+  // 7) Meta Conversions API Lead — only after the lead was forwarded successfully, and only
+  //    for real visitors from a Meta ad on the production deployment. Test leads, non-ad
+  //    traffic, previews and local dev never send anything to Meta.
   //    sendMetaLead never throws, so a Meta failure can't block the lead.
-  await sendMetaLead(body, req.headers);
+  if (shouldSendToMeta(body, isTest)) {
+    await sendMetaLead(body, req.headers);
+  }
 
   return NextResponse.json({ ok: true }, { status: 200 });
+}
+
+function shouldSendToMeta(body: Record<string, unknown>, isTest: boolean): boolean {
+  if (process.env.VERCEL_ENV !== 'production') return false;
+  if (isTest || body.metaAd !== true) return false;
+  const u = (body.utm && typeof body.utm === 'object' ? body.utm : {}) as Record<string, unknown>;
+  const src = String(u.utm_source ?? '').toLowerCase();
+  const med = String(u.utm_medium ?? '').toLowerCase();
+  return /^(facebook|fb|instagram|ig|meta)$/.test(src) && /^(paid_social|paid-social|paidsocial)$/.test(med);
 }
 
 function bad(message: string) {

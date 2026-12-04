@@ -32,7 +32,11 @@ const hashedZip = (value: unknown) => hashed(String(value ?? '').replace(/\D/g, 
 
 const s = (v: unknown, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-export async function sendMetaLead(body: Record<string, unknown>, headers: Headers): Promise<void> {
+export async function sendMetaLead(
+  body: Record<string, unknown>,
+  headers: Headers,
+  opts: { testEventCode?: string } = {},
+): Promise<void> {
   const token = process.env.META_CAPI_ACCESS_TOKEN;
   if (!token) {
     console.error('Meta CAPI skipped: META_CAPI_ACCESS_TOKEN is not set');
@@ -74,9 +78,9 @@ export async function sendMetaLead(body: Record<string, unknown>, headers: Heade
     ],
   };
 
-  if (process.env.META_TEST_EVENT_CODE) {
-    payload.test_event_code = process.env.META_TEST_EVENT_CODE;
-  }
+  // Per-request test code (from an ?amr_test=TEST… session) or a global one from the env.
+  const testCode = opts.testEventCode || process.env.META_TEST_EVENT_CODE;
+  if (testCode) payload.test_event_code = testCode;
 
   try {
     const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PIXEL_ID}/events`, {

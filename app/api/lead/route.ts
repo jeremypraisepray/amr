@@ -101,7 +101,11 @@ export async function POST(req: NextRequest) {
   // The mobile v2 funnel (/free-inspection) collects a single full-name field, so last
   // name is optional for it. The original funnel is unchanged.
   const isV2 = str(body.funnel) === 'mobile-v2';
-  const isTest = body.test === true;
+  // Test session (?amr_test=… on the page): validated like a real lead, but NOT forwarded to
+  // GHL. If the flag is a Meta test code (TEST…), the server Lead goes to Test Events only.
+  const testFlag = body.test === true ? '1' : str(body.test).slice(0, 30);
+  const isTest = testFlag !== '';
+  const metaTestCode = /^TEST[A-Z0-9]{1,24}$/i.test(testFlag) ? testFlag.toUpperCase() : '';
   const selfBookCode = str(body.selfBookCode).slice(0, 20);
   const utm =
     body.utm && typeof body.utm === 'object'
@@ -111,6 +115,10 @@ export async function POST(req: NextRequest) {
             .map(([k, v]) => [k, String(v).slice(0, 200)]),
         )
       : {};
+  const att = utm as Record<string, string>;
+  const fromFacebook =
+    /^(facebook|fb|instagram|ig|meta)$/i.test(att.utm_source || '') || !!att.fbclid;
+  const landingUrl = str(body.landingUrl).slice(0, 1000);
 
   if (!first) return bad('Please enter your first name.');
   if (!isV2 && !last) return bad('Please enter your last name.');
@@ -139,10 +147,37 @@ export async function POST(req: NextRequest) {
     timing,
     offerInterests: offers.join(', '),
     urgentLeak,
-    source: (isTest ? 'TEST - ' : '') + (isV2 ? 'Mobile Inspection Funnel v2' : 'Free Inspection Funnel'),
-    ...(isTest ? { test: true } : {}),
-    ...(isV2 ? { funnel: 'mobile-v2', selfBookOffer: '$1,000 off — self-book', selfBookCode, ...utm } : {}),
+    // Contact source: "facebook" for Facebook/Instagram traffic (utm_source or fbclid),
+    // otherwise the utm_source, otherwise the funnel name.
+    source: isV2
+      ? fromFacebook
+        ? 'facebook'
+        : att.utm_source || 'Mobile Inspection Funnel v2'
+      : 'Free Inspection Funnel',
+    ...(isV2
+      ? {
+          funnel: 'mobile-v2',
+          funnelName: 'Mobile Inspection Funnel v2',
+          selfBookOffer: '$1,000 off — self-book',
+          selfBookCode,
+          // Always present (empty when absent) so GHL workflow mappings find every key.
+          utm_source: att.utm_source || '',
+          utm_medium: att.utm_medium || '',
+          utm_campaign: att.utm_campaign || '',
+          utm_content: att.utm_content || '',
+          utm_term: att.utm_term || '',
+          fbclid: att.fbclid || '',
+          gclid: att.gclid || '',
+          landingUrl,
+        }
+      : {}),
   };
+
+  // Test session: stop before GoHighLevel. Optionally send the server Lead to Meta Test Events.
+  if (isTest) {
+    if (metaTestCode) await sendMetaLead(body, req.headers, { testEventCode: metaTestCode });
+    return NextResponse.json({ ok: true, test: true, metaTest: metaTestCode || undefined }, { status: 200 });
+  }
 
   // 6) Forward to GoHighLevel
   const webhookUrl = process.env.GHL_WEBHOOK_URL;
@@ -181,24 +216,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 7) Meta Conversions API Lead — only after the lead was forwarded successfully, and only
-  //    for real visitors from a Meta ad on the production deployment. Test leads, non-ad
-  //    traffic, previews and local dev never send anything to Meta.
-  //    sendMetaLead never throws, so a Meta failure can't block the lead.
-  if (shouldSendToMeta(body, isTest)) {
+  // 7) Meta Conversions API Lead — for every real lead on production, after GHL accepted it.
+  //    Uses the same event_id as the browser Lead (metaEventId) so Meta deduplicates them.
+  //    Preview deployments and local dev never send. sendMetaLead never throws.
+  if (process.env.VERCEL_ENV === 'production') {
     await sendMetaLead(body, req.headers);
   }
 
   return NextResponse.json({ ok: true }, { status: 200 });
-}
-
-function shouldSendToMeta(body: Record<string, unknown>, isTest: boolean): boolean {
-  if (process.env.VERCEL_ENV !== 'production') return false;
-  if (isTest || body.metaAd !== true) return false;
-  const u = (body.utm && typeof body.utm === 'object' ? body.utm : {}) as Record<string, unknown>;
-  const src = String(u.utm_source ?? '').toLowerCase();
-  const med = String(u.utm_medium ?? '').toLowerCase();
-  return /^(facebook|fb|instagram|ig|meta)$/.test(src) && /^(paid_social|paid-social|paidsocial)$/.test(med);
 }
 
 function bad(message: string) {
